@@ -74,7 +74,7 @@
 
 <script>
 'use strict';
-const API = 'PASTE_YOUR_APPS_SCRIPT_EXEC_URL_HERE';
+const API = 'https://script.google.com/macros/s/AKfycbwKbbrEJLEHmZd54LDa5o-ZaVkkUHdbGqgzO2z5YjcpzOsfQR4aGMNhxpkoyEmej-64/exec';
 const $ = (id) => document.getElementById(id);
 const qs = new URLSearchParams(location.search), SITE = (qs.get('site') || '').trim();
 let finishing = false, mode = SITE ? 'in' : 'out', sess = null, stream = null, timer = null, fixes = [], photoData = '', usedFallback = false, allowFallback = true;
