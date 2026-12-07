@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Attendance</title>
+<style>
+  :root { --bg:#f4f7f7; --card:#fff; --ink:#16212b; --mut:#5b6b75; --line:#d5dfe0; --teal:#0b6e78; --ok:#1c7c3e; --warn:#a15c00; --bad:#b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#10181c; --card:#18242a; --ink:#e8eff1; --mut:#9db0b8; --line:#2c3d45; --teal:#43b3bf; --ok:#6fcf8f; --warn:#f0b35a; --bad:#ff8a80; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif; }
+  main { max-width:480px; margin:0 auto; padding:16px; }
+  h1 { font-size:20px; margin:4px 0 12px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:12px; }
+  .tabs { display:flex; gap:6px; margin-bottom:12px; }
+  .tabs button { flex:1; padding:10px 4px; border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:10px; font-size:15px; }
+  .tabs button[aria-selected="true"] { background:var(--teal); color:#fff; border-color:var(--teal); font-weight:600; }
+  label { display:block; font-size:14px; color:var(--mut); margin:10px 0 4px; }
+  input[type=text], input[type=password], input[type=tel] { width:100%; padding:12px; font-size:18px; border:1px solid var(--line); border-radius:10px; background:var(--bg); color:var(--ink); }
+  .btn { display:block; width:100%; padding:14px; margin-top:14px; font-size:17px; font-weight:600; border:0; border-radius:10px; background:var(--teal); color:#fff; }
+  .btn.alt { background:transparent; color:var(--teal); border:1px solid var(--teal); }
+  .btn:disabled { opacity:.45; }
+  .row { display:flex; align-items:center; gap:8px; margin-top:12px; font-size:15px; }
+  .mut { color:var(--mut); font-size:14px; }
+  video, canvas.preview { width:100%; border-radius:10px; background:#000; display:block; }
+  .status { font-size:14px; margin:8px 0 0; color:var(--mut); }
+  .res { text-align:center; padding:8px 0; }
+  .res .big { font-size:40px; } .ok { color:var(--ok); } .warn { color:var(--warn); } .bad { color:var(--bad); }
+  table { width:100%; border-collapse:collapse; font-size:14px; } td,th { padding:6px 4px; border-bottom:1px solid var(--line); text-align:left; }
+  details { font-size:14px; color:var(--mut); margin-top:8px; } .hide { display:none !important; }
+  .site { font-weight:600; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Attendance</h1>
+  <div class="tabs" role="tablist">
+    <button id="t-in" role="tab" aria-selected="true">Check in</button>
+    <button id="t-out" role="tab" aria-selected="false">Check out</button>
+    <button id="t-me" role="tab" aria-selected="false">My record</button>
+  </div>
+
+  <section class="card" id="form">
+    <div id="siteLine" class="mut"></div>
+    <label for="emp">Employee ID</label>
+    <input id="emp" type="text" autocomplete="off" autocapitalize="characters" inputmode="text">
+    <label for="pin">PIN</label>
+    <input id="pin" type="password" autocomplete="off" inputmode="numeric">
+    <div class="row" id="proxyRow"><input type="checkbox" id="proxy"><label for="proxy" style="margin:0;color:inherit">Check in for a co-worker (supervisors only)</label></div>
+    <div id="proxyBox" class="hide"><label for="helper">Co-worker's Employee ID</label><input id="helper" type="text" autocomplete="off" autocapitalize="characters"></div>
+    <button class="btn" id="go">Start</button>
+    <div class="status" id="msg" role="status"></div>
+    <details><summary>What is recorded about me?</summary><p id="notice">Loading…</p></details>
+  </section>
+
+  <section class="card hide" id="cam">
+    <div class="site" id="camTitle"></div>
+    <div class="mut" id="camHint">Point the camera at the site or the unit. Your location is read while you do this.</div>
+    <video id="video" playsinline muted autoplay></video>
+    <canvas id="preview" class="preview hide"></canvas>
+    <div id="fallbackBox" class="hide">
+      <div class="warn">The live camera could not start. You can take a picture instead, but this entry will be marked for review.</div>
+      <input id="file" type="file" accept="image/*" capture="environment">
+    </div>
+    <div class="status" id="gps"></div>
+    <button class="btn" id="snap" disabled>Take photo</button>
+    <button class="btn alt hide" id="retake">Retake</button>
+    <button class="btn hide" id="send">Send</button>
+  </section>
+
+  <section class="card hide" id="result"><div class="res"><div class="big" id="rIcon"></div><div id="rMsg" style="font-weight:600"></div><div id="rWhy" class="mut"></div></div><button class="btn alt" id="again">Done</button></section>
+  <section class="card hide" id="me"><div id="meHead" style="font-weight:600"></div><table><thead><tr><th>Date</th><th>In</th><th>Out</th><th></th></tr></thead><tbody id="meRows"></tbody></table><div class="mut" style="margin-top:8px">"Marked for review" means a person may look at it. It is not a penalty.</div><button class="btn alt" id="meBack">Back</button></section>
+</main>
+
+<script>
+'use strict';
+const API = 'PASTE_YOUR_APPS_SCRIPT_EXEC_URL_HERE';
+const $ = (id) => document.getElementById(id);
+const qs = new URLSearchParams(location.search), SITE = (qs.get('site') || '').trim();
+let finishing = false, mode = SITE ? 'in' : 'out', sess = null, stream = null, timer = null, fixes = [], photoData = '', usedFallback = false, allowFallback = true;
+
+function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
+const deviceId = (function () { let d = store('dev'); if (!d) { d = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now(); store('dev', d); } return d; })();
+$('emp').value = store('emp') || '';
+
+async function call(body) {
+  if (API.indexOf('PASTE_') === 0) return { ok: false, msg: 'This page is not connected yet (the API address is missing).' };
+  try {
+    const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) });
+    return await r.json();
+  } catch (e) { return { ok: false, msg: 'No internet or the server did not answer. Try again.' }; }
+}
+function show(id) { ['form', 'cam', 'result', 'me'].forEach((x) => $(x).classList.toggle('hide', x !== id)); }
+function setMode(m) {
+  mode = m; ['in', 'out', 'me'].forEach((x) => $('t-' + x).setAttribute('aria-selected', String(x === m)));
+  $('proxyRow').classList.toggle('hide', m === 'me'); $('proxyBox').classList.toggle('hide', m === 'me' || !$('proxy').checked);
+  $('go').textContent = m === 'in' ? 'Start check-in' : m === 'out' ? 'Check out' : 'Show my record';
+  $('siteLine').innerHTML = m === 'in' ? (SITE ? 'Site code from QR: <b>' + SITE.replace(/[<>&"]/g, '') + '</b>' : '<span class="bad">No site QR was scanned. Scan the QR at the site to check in.</span>') : '';
+  $('msg').textContent = ''; show('form');
+}
+['in', 'out', 'me'].forEach((m) => $('t-' + m).addEventListener('click', () => { stopAll(); setMode(m); }));
+$('proxy').addEventListener('change', () => $('proxyBox').classList.toggle('hide', !$('proxy').checked));
+$('again').addEventListener('click', () => { stopAll(); setMode(mode); });
+$('meBack').addEventListener('click', () => setMode('me'));
+
+(async function () { const c = await call({ action: 'config' }); if (c.ok) { $('notice').textContent = c.notice; allowFallback = c.allowFallback; } else $('notice').textContent = 'We record your check-in and check-out time, your location at those moments, and a photo at check-in.'; })();
+
+function stopAll() { if (timer) { clearInterval(timer); timer = null; } if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; } $('video').srcObject = null; fixes = []; photoData = ''; sess = null; usedFallback = false; finishing = false; }
+
+function startGps() {
+  fixes = []; let busy = false;
+  const tick = () => {
+    if (busy) return; busy = true;
+    navigator.geolocation.getCurrentPosition((p) => {
+      busy = false; fixes.push({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, age: Math.max(0, Date.now() - p.timestamp) }); if (fixes.length > 8) fixes.shift();
+      const last = fixes[fixes.length - 1]; $('gps').textContent = 'Location: ' + fixes.length + ' reading(s), accuracy about ' + Math.round(last.acc) + ' m'; gpsReady();
+    }, (err) => { busy = false; $('gps').innerHTML = '<span class="bad">' + (err.code === 1 ? 'Location is blocked. Allow location for this page in your browser settings, then try again.' : 'Waiting for GPS… go near a window or outside.') + '</span>'; }, { enableHighAccuracy: true, maximumAge: 0, timeout: 12000 });
+  };
+  tick(); timer = setInterval(tick, 1500);
+}
+function gpsReady() { if (mode === 'out') { if (fixes.length >= 3) finish(); return; } if (stream) $('snap').disabled = fixes.length < 3; }
+
+$('go').addEventListener('click', async () => {
+  const emp = $('emp').value.trim(), pin = $('pin').value.trim(); $('msg').textContent = '';
+  if (!emp || !pin) { $('msg').innerHTML = '<span class="bad">Enter your Employee ID and PIN.</span>'; return; }
+  store('emp', emp);
+  $('go').disabled = true;
+  if (mode === 'me') {
+    const r = await call({ action: 'me', emp, pin }); $('go').disabled = false;
+    if (!r.ok) { $('msg').innerHTML = '<span class="bad">' + r.msg + '</span>'; return; }
+    $('meHead').textContent = r.name + ' - last days'; const tb = $('meRows'); tb.innerHTML = '';
+    r.days.forEach((d) => { const tr = document.createElement('tr'); [d.date, d.in || '-', d.out || '-', (d.tick || '') + (d.review ? ' review' : '') + (d.note ? ' (' + d.note + ')' : '')].forEach((t) => { const td = document.createElement('td'); td.textContent = t; tr.appendChild(td); }); tb.appendChild(tr); });
+    if (!r.days.length) tb.innerHTML = '<tr><td colspan="4">No records yet.</td></tr>';
+    show('me'); return;
+  }
+  if (mode === 'in' && !SITE) { $('go').disabled = false; $('msg').innerHTML = '<span class="bad">Scan the site QR code to check in.</span>'; return; }
+  if (!navigator.geolocation) { $('go').disabled = false; $('msg').innerHTML = '<span class="bad">This browser cannot give location.</span>'; return; }
+  const r = await call({ action: 'challenge', emp, pin, mode: mode === 'in' ? 'IN' : 'OUT', site: SITE, proxyFor: $('proxy').checked ? $('helper').value.trim() : '', deviceId });
+  $('go').disabled = false;
+  if (!r.ok) { $('msg').innerHTML = '<span class="bad">' + r.msg + '</span>'; return; }
+  sess = r; allowFallback = r.allowFallback;
+  if (mode === 'out') { show('cam'); $('video').classList.add('hide'); $('snap').classList.add('hide'); $('camTitle').textContent = 'Checking out ' + r.who; $('camHint').textContent = 'Reading your location… keep this page open for a few seconds.'; startGps(); return; }
+  show('cam'); $('video').classList.remove('hide'); $('snap').classList.remove('hide'); $('preview').classList.add('hide'); $('retake').classList.add('hide'); $('send').classList.add('hide'); $('fallbackBox').classList.add('hide'); $('snap').disabled = true;
+  $('camTitle').textContent = (r.mode === 'SUPERVISOR_PROXY' ? 'Checking in ' + r.who + ' (by you) at ' : 'Check-in at ') + r.siteName;
+  $('camHint').textContent = 'Point the camera at the site or the unit. Your location is read while you do this.';
+  startGps();
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } }, audio: false });
+    $('video').srcObject = stream; await $('video').play().catch(() => {}); gpsReady();
+  } catch (e) {
+    if (allowFallback) { $('fallbackBox').classList.remove('hide'); $('video').classList.add('hide'); $('snap').classList.add('hide'); }
+    else { $('gps').innerHTML = '<span class="bad">Camera is blocked. Allow the camera for this page, or ask the admin to add your entry by hand.</span>'; }
+  }
+});
+
+function stamp(srcW, srcH, draw) {
+  const W = Math.min(960, srcW), H = Math.round(srcH * W / srcW), c = $('preview'); c.width = W; c.height = H;
+  const g = c.getContext('2d'); draw(g, W, H);
+  const text = 'CODE ' + sess.code + '  ' + sess.serverTime + '  ' + (sess.siteName || '') + '  ' + $('emp').value.trim().toUpperCase();
+  g.fillStyle = 'rgba(0,0,0,.65)'; g.fillRect(0, H - 34, W, 34); g.fillStyle = '#fff'; g.font = 'bold 18px Arial'; g.textBaseline = 'middle'; g.fillText(text, 10, H - 17, W - 20);
+  photoData = c.toDataURL('image/jpeg', 0.72);
+}
+function showPreview() { $('preview').classList.remove('hide'); $('video').classList.add('hide'); $('snap').classList.add('hide'); $('retake').classList.remove('hide'); $('send').classList.remove('hide'); }
+$('snap').addEventListener('click', () => { const v = $('video'); if (!v.videoWidth) return; stamp(v.videoWidth, v.videoHeight, (g, W, H) => g.drawImage(v, 0, 0, W, H)); showPreview(); });
+$('file').addEventListener('change', (ev) => {
+  const f = ev.target.files && ev.target.files[0]; if (!f) return; const img = new Image();
+  img.onload = () => { usedFallback = true; stamp(img.naturalWidth, img.naturalHeight, (g, W, H) => g.drawImage(img, 0, 0, W, H)); $('fallbackBox').classList.add('hide'); showPreview(); };
+  img.src = URL.createObjectURL(f);
+});
+$('retake').addEventListener('click', () => { photoData = ''; usedFallback = false; $('preview').classList.add('hide'); $('retake').classList.add('hide'); $('send').classList.add('hide');
+  if (stream) { $('video').classList.remove('hide'); $('snap').classList.remove('hide'); } else { $('fallbackBox').classList.remove('hide'); $('file').value = ''; } });
+$('send').addEventListener('click', () => { if (fixes.length < 3) { $('gps').textContent = 'Still reading your location. Please wait a few seconds and press Send again.'; return; } $('send').disabled = true; finish(); });
+
+async function finish() {
+  if (finishing) return; finishing = true;
+  if (timer) { clearInterval(timer); timer = null; }
+  const body = { action: 'submit', nonce: sess.nonce, samples: fixes.slice(-6), photo: photoData, fallback: usedFallback };
+  $('gps').textContent = 'Sending…';
+  const r = await call(body);
+  if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
+  $('send').disabled = false; show('result');
+  if (!r.ok) { $('rIcon').textContent = '✗'; $('rIcon').className = 'big bad'; $('rMsg').textContent = r.msg; $('rWhy').textContent = ''; return; }
+  $('rIcon').textContent = '✓'; $('rIcon').className = 'big ' + (r.review ? 'warn' : 'ok'); $('rMsg').textContent = r.msg;
+  $('rWhy').textContent = r.review ? 'Marked for review (' + r.reasons.join('; ') + '). A person will look at it. This is not a penalty.' : 'Recorded. Nothing further needed.';
+  sess = null; fixes = []; photoData = ''; finishing = false;
+}
+setMode(mode);
+</script>
+</body>
+</html>
