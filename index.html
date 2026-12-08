@@ -62,6 +62,7 @@
       <div class="warn">The live camera could not start. You can take a picture instead, but this entry will be marked for review.</div>
       <input id="file" type="file" accept="image/*" capture="environment">
     </div>
+    <div id="wordBox" class="hide"><label for="word">Word written on the site card</label><input id="word" type="text" autocomplete="off" autocapitalize="none"></div>
     <div class="status" id="gps"></div>
     <button class="btn" id="snap" disabled>Take photo</button>
     <button class="btn alt hide" id="retake">Retake</button>
@@ -138,7 +139,7 @@ $('go').addEventListener('click', async () => {
   const r = await call({ action: 'challenge', emp, pin, mode: mode === 'in' ? 'IN' : 'OUT', site: SITE, proxyFor: $('proxy').checked ? $('helper').value.trim() : '', deviceId });
   $('go').disabled = false;
   if (!r.ok) { $('msg').innerHTML = '<span class="bad">' + r.msg + '</span>'; return; }
-  sess = r; allowFallback = r.allowFallback;
+  sess = r; allowFallback = r.allowFallback; $('word').value = ''; $('wordBox').classList.toggle('hide', !r.needWord);
   if (mode === 'out') { show('cam'); $('video').classList.add('hide'); $('snap').classList.add('hide'); $('camTitle').textContent = 'Checking out ' + r.who; $('camHint').textContent = 'Reading your location… keep this page open for a few seconds.'; startGps(); return; }
   show('cam'); $('video').classList.remove('hide'); $('snap').classList.remove('hide'); $('preview').classList.add('hide'); $('retake').classList.add('hide'); $('send').classList.add('hide'); $('fallbackBox').classList.add('hide'); $('snap').disabled = true;
   $('camTitle').textContent = (r.mode === 'SUPERVISOR_PROXY' ? 'Checking in ' + r.who + ' (by you) at ' : 'Check-in at ') + r.siteName;
@@ -174,12 +175,12 @@ $('send').addEventListener('click', () => { if (fixes.length < 3) { $('gps').tex
 async function finish() {
   if (finishing) return; finishing = true;
   if (timer) { clearInterval(timer); timer = null; }
-  const body = { action: 'submit', nonce: sess.nonce, samples: fixes.slice(-6), photo: photoData, fallback: usedFallback };
+  const body = { action: 'submit', nonce: sess.nonce, samples: fixes.slice(-6), photo: photoData, fallback: usedFallback, word: $('word').value.trim() };
   $('gps').textContent = 'Sending…';
   const r = await call(body);
   if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
   $('send').disabled = false; show('result');
-  if (!r.ok) { $('rIcon').textContent = '✗'; $('rIcon').className = 'big bad'; $('rMsg').textContent = r.msg; $('rWhy').textContent = ''; return; }
+  if (!r.ok) { finishing = false; sess = null; fixes = []; photoData = ''; $('rIcon').textContent = '✗'; $('rIcon').className = 'big bad'; $('rMsg').textContent = r.msg; $('rWhy').textContent = /^No internet/.test(r.msg) ? 'It may or may not have been saved. Open My record to check before you try again.' : ''; return; }
   $('rIcon').textContent = '✓'; $('rIcon').className = 'big ' + (r.review ? 'warn' : 'ok'); $('rMsg').textContent = r.msg;
   $('rWhy').textContent = r.review ? 'Marked for review (' + r.reasons.join('; ') + '). A person will look at it. This is not a penalty.' : 'Recorded. Nothing further needed.';
   sess = null; fixes = []; photoData = ''; finishing = false;
