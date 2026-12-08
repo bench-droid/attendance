@@ -175,7 +175,7 @@ $('send').addEventListener('click', () => { if (fixes.length < 3) { $('gps').tex
 async function finish() {
   if (finishing) return; finishing = true;
   if (timer) { clearInterval(timer); timer = null; }
-  const body = { action: 'submit', nonce: sess.nonce, samples: fixes.slice(-6),  fallback: usedFallback, word: $('word').value.trim() };
+  const body = { action: 'submit', nonce: sess.nonce, samples: fixes.slice(-6), photo: photoData, fallback: usedFallback, word: $('word').value.trim() };
   $('gps').textContent = 'Sending…';
   const r = await call(body);
   if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
