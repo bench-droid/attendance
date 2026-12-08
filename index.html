@@ -175,7 +175,7 @@ $('send').addEventListener('click', () => { if (fixes.length < 3) { $('gps').tex
 async function finish() {
   if (finishing) return; finishing = true;
   if (timer) { clearInterval(timer); timer = null; }
-  const body = { action: 'submit', nonce: sess.nonce, samples: fixes.slice(-6), photo: photoData, fallback: usedFallback, word: $('word').value.trim() };
+  const body = { action: 'submit', nonce: sess.nonce, samples: fixes.slice(-6),  fallback: usedFallback, word: $('word').value.trim() };
   $('gps').textContent = 'Sending…';
   const r = await call(body);
   if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
@@ -183,6 +183,7 @@ async function finish() {
   if (!r.ok) { finishing = false; sess = null; fixes = []; photoData = ''; $('rIcon').textContent = '✗'; $('rIcon').className = 'big bad'; $('rMsg').textContent = r.msg; $('rWhy').textContent = /^No internet/.test(r.msg) ? 'It may or may not have been saved. Open My record to check before you try again.' : ''; return; }
   $('rIcon').textContent = '✓'; $('rIcon').className = 'big ' + (r.review ? 'warn' : 'ok'); $('rMsg').textContent = r.msg;
   $('rWhy').textContent = r.review ? 'Marked for review (' + r.reasons.join('; ') + '). A person will look at it. This is not a penalty.' : 'Recorded. Nothing further needed.';
+  if (r.siteWord) $('rWhy').textContent += ' This week\'s word for this site is: ' + r.siteWord + '. Tell your team, who type it when they check in.';
   sess = null; fixes = []; photoData = ''; finishing = false;
 }
 setMode(mode);
