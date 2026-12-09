@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Site roster</title>
+<style>
+  :root { --bg:#f4f7f7; --card:#fff; --ink:#16212b; --mut:#5b6b75; --line:#d5dfe0; --teal:#0b6e78; --ok:#1c7c3e; --warn:#a15c00; --bad:#b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#10181c; --card:#18242a; --ink:#e8eff1; --mut:#9db0b8; --line:#2c3d45; --teal:#43b3bf; --ok:#6fcf8f; --warn:#f0b35a; --bad:#ff8a80; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif; }
+  main { max-width:560px; margin:0 auto; padding:16px; }
+  h1 { font-size:20px; margin:4px 0 12px; } h2 { font-size:16px; margin:0 0 8px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:12px; }
+  label { display:block; font-size:14px; color:var(--mut); margin:10px 0 4px; }
+  input[type=text], input[type=password], input[type=date], select { width:100%; padding:11px; font-size:16px; border:1px solid var(--line); border-radius:10px; background:var(--bg); color:var(--ink); }
+  .btn { display:block; width:100%; padding:13px; margin-top:12px; font-size:16px; font-weight:600; border:0; border-radius:10px; background:var(--teal); color:#fff; }
+  .btn.alt { background:transparent; color:var(--teal); border:1px solid var(--teal); }
+  .btn.sm { display:inline-block; width:auto; padding:6px 10px; margin:0; font-size:14px; }
+  .btn:disabled { opacity:.45; }
+  .two { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:8px; } .two > * { min-width:0; } input[type=date] { min-width:0; max-width:100%; }
+  .mut { color:var(--mut); font-size:14px; } .ok { color:var(--ok); } .bad { color:var(--bad); }
+  .site { font-weight:600; margin:12px 0 4px; }
+  .line { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:7px 0; border-top:1px solid var(--line); }
+  .pick { max-height:260px; overflow:auto; border:1px solid var(--line); border-radius:10px; padding:2px 10px; margin-top:6px; }
+  .pick label { display:flex; gap:10px; align-items:center; color:var(--ink); font-size:16px; margin:0; padding:9px 0; border-bottom:1px solid var(--line); }
+  .pick label:last-child { border-bottom:0; }
+  .hide { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Site roster</h1>
+
+  <section class="card" id="login">
+    <label for="emp">Your Employee ID</label>
+    <input id="emp" type="text" autocomplete="off" autocapitalize="characters">
+    <label for="pin">Your PIN</label>
+    <input id="pin" type="password" autocomplete="off" inputmode="numeric">
+    <button class="btn" id="open">Open roster</button>
+    <p class="mut" id="lmsg" role="status"></p>
+    <p class="mut">For managers (edit) and supervisors (view only).</p>
+  </section>
+
+  <div id="app" class="hide">
+    <section class="card">
+      <div class="mut" id="hello"></div>
+      <label for="day">Show who is at which site on</label>
+      <div class="two"><input id="day" type="date"><button class="btn alt sm" id="today" style="margin-top:0">Today</button></div>
+      <div id="list"></div>
+      <div id="free" class="mut" style="margin-top:10px"></div>
+    </section>
+
+    <section class="card hide" id="edit">
+      <h2>Assign people to a site</h2>
+      <label for="site">Site</label>
+      <select id="site"></select>
+      <div class="two">
+        <div><label for="from">From</label><input id="from" type="date"></div>
+        <div><label for="to">To (optional)</label><input id="to" type="date"></div>
+      </div>
+      <div class="two" style="margin-top:8px">
+        <button class="btn alt sm" id="one">Only that day</button>
+        <button class="btn alt sm" id="open-end">No end date</button>
+      </div>
+      <label for="q">People</label>
+      <input id="q" type="text" placeholder="Search by name or ID" autocomplete="off">
+      <div class="pick" id="pick"></div>
+      <button class="btn" id="go" disabled>Assign</button>
+      <p class="mut" id="msg" role="status"></p>
+      <p class="mut">The person scans that site's QR when they arrive. A person with an assignment who checks in at another site is flagged for review, not blocked.</p>
+    </section>
+  </div>
+</main>
+<script>
+'use strict';
+const API = '';
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let who = { emp: '', pin: '' }, data = null, chosen = {};
+try { $('emp').value = localStorage.getItem('memp') || ''; } catch (e) {}
+
+async function call(body) {
+  if (API.indexOf('PASTE_') === 0) return { ok: false, msg: 'This page is not connected yet (the API address is missing).' };
+  try {
+    const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ emp: who.emp, pin: who.pin }, body)) });
+    return await r.json();
+  } catch (e) { return { ok: false, msg: 'No internet or the server did not answer. Try again.' }; }
+}
+const nice = (k) => { if (!k) return ''; const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(k); return m ? m[3] + '-' + ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+m[2] - 1] : k; };
+
+async function load(day) {
+  const r = await call({ action: 'rosterGet', day: day || $('day').value || '' });
+  if (!r.ok) return r;
+  data = r; $('day').value = r.day;
+  $('hello').textContent = 'Signed in as ' + r.me + (r.canEdit ? ' (manager)' : ' (view only)');
+  render(); return r;
+}
+function render() {
+  const by = {}; data.roster.forEach((x) => { (by[x.site] = by[x.site] || { name: x.siteName, rows: [] }).rows.push(x); });
+  const ids = Object.keys(by).sort();
+  $('list').innerHTML = ids.length ? ids.map((s) => '<div class="site">' + esc(by[s].name) + ' <span class="mut">(' + by[s].rows.length + ')</span></div>' +
+    by[s].rows.map((x) => '<div class="line"><span>' + esc(x.name) + ' <span class="mut">' + esc(x.emp) + ' · ' + (x.start ? 'from ' + nice(x.start) : '') + (x.end ? ' to ' + nice(x.end) : ' · no end date') + '</span></span>' +
+      (data.canEdit ? '<button class="btn alt sm" data-r="' + x.row + '" data-w="' + esc(x.emp) + '" data-s="' + esc(x.site) + '">Remove</button>' : '') + '</div>').join('')).join('')
+    : '<p class="mut">Nobody is assigned on this day.</p>';
+  if (data.canEdit) {
+    const on = {}; data.roster.forEach((x) => { on[x.emp] = 1; });
+    const free = data.staff.filter((s) => !on[s.emp.toUpperCase()]);
+    $('free').textContent = free.length ? 'Not assigned this day (can check in at any allowed site): ' + free.map((s) => s.name).join(', ') : 'Everyone has an assignment this day.';
+  } else $('free').textContent = '';
+  $('edit').classList.toggle('hide', !data.canEdit);
+  document.querySelectorAll('#list button[data-r]').forEach((b) => b.addEventListener('click', () => remove(b)));
+}
+function fillEdit() {
+  $('site').innerHTML = data.sites.map((s) => '<option value="' + esc(s.id) + '">' + esc(s.name) + ' (' + esc(s.id) + ')</option>').join('');
+  $('from').min = data.today; $('from').value = data.today; $('to').min = data.today; $('to').value = '';
+  drawPick();
+}
+function drawPick() {
+  const q = $('q').value.trim().toLowerCase();
+  $('pick').innerHTML = data.staff.filter((s) => !q || (s.name + ' ' + s.emp).toLowerCase().indexOf(q) >= 0).map((s) =>
+    '<label><input type="checkbox" data-e="' + esc(s.emp) + '"' + (chosen[s.emp] ? ' checked' : '') + '><span>' + esc(s.name) + ' <span class="mut">' + esc(s.emp) + ' · ' + esc(s.type) + '</span></span></label>').join('') || '<p class="mut">No match.</p>';
+  document.querySelectorAll('#pick input').forEach((c) => c.addEventListener('change', () => { if (c.checked) chosen[c.dataset.e] = 1; else delete chosen[c.dataset.e]; upd(); }));
+  upd();
+}
+function upd() { const n = Object.keys(chosen).length; $('go').disabled = !n; $('go').textContent = n ? 'Assign ' + n + (n === 1 ? ' person' : ' people') : 'Assign'; }
+
+$('open').addEventListener('click', async () => {
+  who.emp = $('emp').value.trim().toUpperCase(); who.pin = $('pin').value.trim(); $('lmsg').textContent = 'Checking…';
+  const r = await load('');
+  if (!r.ok) { $('lmsg').innerHTML = '<span class="bad">' + esc(r.msg) + '</span>'; return; }
+  try { localStorage.setItem('memp', who.emp); } catch (e) {}
+  $('pin').value = ''; $('login').classList.add('hide'); $('app').classList.remove('hide'); if (data.canEdit) fillEdit();
+});
+$('day').addEventListener('change', () => load($('day').value));
+$('today').addEventListener('click', () => { $('day').value = ''; load(''); });
+$('q').addEventListener('input', drawPick);
+$('one').addEventListener('click', (e) => { e.preventDefault(); $('to').value = $('from').value; });
+$('open-end').addEventListener('click', (e) => { e.preventDefault(); $('to').value = ''; });
+$('go').addEventListener('click', async () => {
+  const ids = Object.keys(chosen); $('go').disabled = true; $('msg').textContent = 'Saving…';
+  const r = await call({ action: 'rosterAssign', site: $('site').value, start: $('from').value, end: $('to').value, staff: ids });
+  if (!r.ok) { $('msg').innerHTML = '<span class="bad">' + esc(r.msg) + '</span>'; upd(); return; }
+  $('msg').innerHTML = '<span class="ok">Saved. ' + r.added + ' added' + (r.skipped ? ', ' + r.skipped + ' already assigned' : '') + (r.bad ? ', ' + r.bad + ' not found or not active' : '') + '.</span>';
+  chosen = {}; await load($('from').value); drawPick();
+});
+async function remove(b) {
+  b.disabled = true;
+  const r = await call({ action: 'rosterRemove', row: Number(b.dataset.r), who: b.dataset.w, site: b.dataset.s });
+  if (!r.ok) { $('msg').innerHTML = '<span class="bad">' + esc(r.msg) + '</span>'; b.disabled = false; return; }
+  $('msg').innerHTML = '<span class="ok">Removed from today onward. The old record is kept.</span>'; await load($('day').value);
+}
+</script>
+</body>
+</html>
