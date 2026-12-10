@@ -104,8 +104,8 @@ function setMode(m) {
 $('proxy').addEventListener('change', () => $('proxyBox').classList.toggle('hide', !$('proxy').checked));
 $('again').addEventListener('click', () => { stopAll(); setMode(mode); });
 $('meBack').addEventListener('click', () => setMode('me'));
-
-(async function () { const c = await call({ action: 'config' }); if (c.ok) { $('notice').textContent = c.notice; allowFallback = c.allowFallback; } else $('notice').textContent = 'We record your check-in and check-out time, your location at those moments, and a photo at check-in.'; })();
+function fmt(t) { return String(t).replace(/[&<>]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[ch])).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>'); }
+(async function () { const c = await call({ action: 'config' }); if (c.ok) { $('notice').innerHTML = fmt(c.notice); allowFallback = c.allowFallback; } else $('notice').textContent = 'We record your check-in and check-out time, your location at those moments, and a photo at check-in.'; })();
 
 function stopAll() { if (timer) { clearInterval(timer); timer = null; } if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; } $('video').srcObject = null; fixes = []; photoData = ''; sess = null; usedFallback = false; finishing = false; }
 
