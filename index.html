@@ -74,6 +74,20 @@
   <section class="card hide" id="me"><div id="meHead" style="font-weight:600"></div><table><thead><tr><th>Date</th><th>In</th><th>Out</th><th></th></tr></thead><tbody id="meRows"></tbody></table><div class="mut" style="margin-top:8px">"Marked for review" means a person may look at it. It is not a penalty.</div><button class="btn alt" id="meBack">Back</button></section>
 </main>
 
+<section id="agree" class="hide" style="position:fixed;inset:0;z-index:50;overflow:auto;background:var(--bg);padding:16px">
+  <div style="max-width:480px;margin:0 auto">
+    <h1>Read this before you use the app</h1>
+    <div class="card" style="border:2px solid var(--bad)"><b class="bad">&#9888; WARNING: tick "I agree" ONLY after you have read everything below.</b><div class="mut" style="margin-top:6px">This notice is your agreement to take part in the test. Scroll to the very end of the text to unlock the box.</div></div>
+    <div class="card"><div id="agreeText" style="max-height:46vh;overflow:auto;font-size:14px;white-space:pre-line">Loading...</div></div>
+    <div class="card">
+      <div class="row"><input type="checkbox" id="agreeBox" disabled><label for="agreeBox" style="margin:0;color:inherit">I have read all of this and I agree to take part.</label></div>
+      <div class="mut" id="agreeHint" style="margin-top:6px">Scroll to the end of the text above to unlock this box.</div>
+      <button class="btn" id="agreeGo" disabled>Agree and continue</button>
+      <div class="mut" style="margin-top:8px">Not comfortable? Do not tick the box. Tell your supervisor and use the by-hand method. There is no penalty.</div>
+    </div>
+  </div>
+</section>
+
 <script>
 'use strict';
 const API = 'https://script.google.com/macros/s/AKfycbwKbbrEJLEHmZd54LDa5o-ZaVkkUHdbGqgzO2z5YjcpzOsfQR4aGMNhxpkoyEmej-64/exec';
@@ -84,6 +98,13 @@ let finishing = false, mode = SITE ? 'in' : 'out', sess = null, stream = null, t
 function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } }
 const deviceId = (function () { let d = store('dev'); if (!d) { d = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now(); store('dev', d); } return d; })();
 $('emp').value = store('emp') || '';
+
+const AGREE_KEY = 'agreed_v1';
+function agreeCheck() { const t = $('agreeText'); if (t.scrollTop + t.clientHeight >= t.scrollHeight - 8) { $('agreeBox').disabled = false; $('agreeHint').textContent = 'Now you can tick the box, if you agree.'; } }
+if (!store(AGREE_KEY)) $('agree').classList.remove('hide');
+$('agreeText').addEventListener('scroll', agreeCheck);
+$('agreeBox').addEventListener('change', () => { $('agreeGo').disabled = !$('agreeBox').checked; });
+$('agreeGo').addEventListener('click', () => { store(AGREE_KEY, new Date().toISOString().slice(0, 10)); $('agree').classList.add('hide'); });
 
 async function call(body) {
   if (API.indexOf('PASTE_') === 0) return { ok: false, msg: 'This page is not connected yet (the API address is missing).' };
@@ -105,7 +126,7 @@ $('proxy').addEventListener('change', () => $('proxyBox').classList.toggle('hide
 $('again').addEventListener('click', () => { stopAll(); setMode(mode); });
 $('meBack').addEventListener('click', () => setMode('me'));
 function fmt(t) { return String(t).replace(/[&<>]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[ch])).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>'); }
-(async function () { const c = await call({ action: 'config' }); if (c.ok) { $('notice').innerHTML = fmt(c.notice); allowFallback = c.allowFallback; } else $('notice').textContent = 'We record your check-in and check-out time, your location at those moments, and a photo at check-in.'; })();
+(async function () { const c = await call({ action: 'config' }); if (c.ok) { $('notice').innerHTML = fmt(c.notice); $('agreeText').innerHTML = fmt(c.notice); allowFallback = c.allowFallback; } else { const fb = 'We record your check-in and check-out time, your location at those moments, and a photo at check-in.'; $('notice').textContent = fb; $('agreeText').textContent = fb; } agreeCheck(); })();
 
 function stopAll() { if (timer) { clearInterval(timer); timer = null; } if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; } $('video').srcObject = null; fixes = []; photoData = ''; sess = null; usedFallback = false; finishing = false; }
 
@@ -137,7 +158,7 @@ $('go').addEventListener('click', async () => {
   }
   if (mode === 'in' && !SITE) { $('go').disabled = false; $('msg').innerHTML = '<span class="bad">Scan the site QR code to check in.</span>'; return; }
   if (!navigator.geolocation) { $('go').disabled = false; $('msg').innerHTML = '<span class="bad">This browser cannot give location.</span>'; return; }
-  const r = await call({ action: 'challenge', emp, pin, mode: mode === 'in' ? 'IN' : 'OUT', site: SITE, proxyFor: $('proxy').checked ? $('helper').value.trim() : '', deviceId });
+  const r = await call({ action: 'challenge', emp, pin, mode: mode === 'in' ? 'IN' : 'OUT', site: SITE, proxyFor: $('proxy').checked ? $('helper').value.trim() : '', deviceId, agreed: store(AGREE_KEY) || '' });
   $('go').disabled = false;
   if (!r.ok) { $('msg').innerHTML = '<span class="bad">' + r.msg + '</span>'; return; }
   sess = r; allowFallback = r.allowFallback; $('word').value = ''; $('wordBox').classList.toggle('hide', !r.needWord);
