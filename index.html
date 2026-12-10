@@ -29,7 +29,21 @@
   table { width:100%; border-collapse:collapse; font-size:14px; } td,th { padding:6px 4px; border-bottom:1px solid var(--line); text-align:left; }
   details { font-size:14px; color:var(--mut); margin-top:8px; } .hide { display:none !important; }
   .site { font-weight:600; }
-  #notice { white-space: pre-line; }
+  .lang { display:flex; gap:6px; margin:8px 0 10px; }
+  .lang button { flex:1; padding:9px 4px; border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:10px; font-size:15px; }
+  .lang button[aria-pressed="true"] { background:var(--teal); color:#fff; border-color:var(--teal); font-weight:600; }
+  .nt { font-size:15.5px; line-height:1.65; color:var(--ink); }
+  .nt h3 { font-size:16px; line-height:1.35; margin:24px 0 6px; padding-left:10px; border-left:4px solid var(--teal); color:var(--teal); }
+  .nt p { margin:8px 0; }
+  .nt p.lbl { font-weight:700; margin:14px 0 2px; }
+  .nt ul { margin:6px 0 10px; padding-left:20px; } .nt li { margin:5px 0; }
+  .nt .sum { background:rgba(11,110,120,.10); border:1px solid var(--teal); border-radius:12px; padding:12px 14px; }
+  .nt .sumh { font-weight:700; font-size:16px; margin-bottom:6px; }
+  .nt .sum ul { list-style:none; padding:0; margin:0; }
+  .nt .sum li { position:relative; padding:8px 0 8px 22px; margin:0; font-weight:600; border-top:1px solid var(--line); }
+  .nt .sum li:first-child { border-top:0; }
+  .nt .sum li::before { content:"\25CF"; position:absolute; left:2px; top:11px; font-size:10px; color:var(--teal); }
+  .nt .div { text-align:center; color:var(--mut); font-size:13px; letter-spacing:.08em; margin:22px 0 2px; }
 </style>
 </head>
 <body>
@@ -51,7 +65,7 @@
     <div id="proxyBox" class="hide"><label for="helper">Co-worker's Employee ID</label><input id="helper" type="text" autocomplete="off" autocapitalize="characters"></div>
     <button class="btn" id="go">Start</button>
     <div class="status" id="msg" role="status"></div>
-    <details><summary>What is recorded about me?</summary><p id="notice">Loading…</p></details>
+    <details><summary>What is recorded about me?</summary><div class="lang"><button data-l="en" aria-pressed="true">English</button><button data-l="hi" aria-pressed="false">हिन्दी</button></div><div id="notice" class="nt">Loading…</div></details>
   </section>
 
   <section class="card hide" id="cam">
@@ -78,7 +92,7 @@
   <div style="max-width:480px;margin:0 auto">
     <h1>Read this before you use the app</h1>
     <div class="card" style="border:2px solid var(--bad)"><b class="bad">&#9888; WARNING: tick "I agree" ONLY after you have read everything below.</b><div class="mut" style="margin-top:6px">This notice is your agreement to take part in the test. Scroll to the very end of the text to unlock the box.</div></div>
-    <div class="card"><div id="agreeText" style="max-height:46vh;overflow:auto;font-size:14px;white-space:pre-line">Loading...</div></div>
+    <div class="card"><div class="lang" style="margin-top:0"><button data-l="en" aria-pressed="true">English</button><button data-l="hi" aria-pressed="false">हिन्दी</button></div><div id="agreeText" class="nt" style="max-height:52vh;overflow:auto">Loading...</div></div>
     <div class="card">
       <div class="row"><input type="checkbox" id="agreeBox" disabled><label for="agreeBox" style="margin:0;color:inherit">I have read all of this and I agree to take part.</label></div>
       <div class="mut" id="agreeHint" style="margin-top:6px">Scroll to the end of the text above to unlock this box.</div>
@@ -125,8 +139,56 @@ function setMode(m) {
 $('proxy').addEventListener('change', () => $('proxyBox').classList.toggle('hide', !$('proxy').checked));
 $('again').addEventListener('click', () => { stopAll(); setMode(mode); });
 $('meBack').addEventListener('click', () => setMode('me'));
-function fmt(t) { return String(t).replace(/[&<>]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[ch])).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>'); }
-(async function () { const c = await call({ action: 'config' }); if (c.ok) { $('notice').innerHTML = fmt(c.notice); $('agreeText').innerHTML = fmt(c.notice); allowFallback = c.allowFallback; } else { const fb = 'We record your check-in and check-out time, your location at those moments, and a photo at check-in.'; $('notice').textContent = fb; $('agreeText').textContent = fb; } agreeCheck(); })();
+function esc(t) { return String(t).replace(/[&<>]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[ch])); }
+function inl(t) { return esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>'); }
+function lead(t) { const m = t.match(/^([^:]{3,55}):(\s|$)/); if (m && m[1].split(/\s+/).length <= 9) return '<b>' + esc(m[1]) + ':</b> ' + inl(t.slice(m[0].length)); return inl(t); }
+function strip(t) { return t.replace(/^\*\*/, '').replace(/\*\*$/, ''); }
+function renderSum(lines) {
+  const L = lines.map((x) => x.trim()).filter(Boolean); if (!L.length) return '';
+  let h = '<div class="sum"><div class="sumh">' + esc(strip(L[0])) + '</div><ul>';
+  L.slice(1).forEach((x) => { h += '<li>' + esc(strip(x).replace(/^-\s*/, '')) + '</li>'; });
+  return h + '</ul></div>';
+}
+function renderFull(lines) {
+  let h = '', inUl = false, prevBlank = true;
+  const close = () => { if (inUl) { h += '</ul>'; inUl = false; } };
+  for (let i = 0; i < lines.length; i++) {
+    const t = lines[i].trim();
+    if (!t) { close(); prevBlank = true; continue; }
+    const next = (lines[i + 1] || '').trim();
+    if (/^- /.test(t)) { if (!inUl) { h += '<ul>'; inUl = true; } h += '<li>' + inl(t.slice(2)) + '</li>'; prevBlank = false; continue; }
+    close();
+    if (prevBlank && next && t.length <= 70 && !/[.।:?]$/.test(t)) h += '<h3>' + esc(t) + '</h3>';
+    else if (/:$/.test(t) && /^- /.test(next)) h += '<p class="lbl">' + esc(t) + '</p>';
+    else h += '<p>' + lead(t) + '</p>';
+    prevBlank = false;
+  }
+  close(); return h;
+}
+function parseNotice(text) {
+  const seg = { sumEN: [], sumHI: [], fullEN: [], fullHI: [] }; let cur = 'sumEN';
+  String(text).split('\n').forEach((ln) => {
+    if (/^\*\*सारांश/.test(ln)) cur = 'sumHI';
+    else if (/^=+\s*FULL DETAILS/.test(ln)) { cur = 'fullEN'; return; }
+    else if (/^=+\s*पूरा विवरण/.test(ln)) { cur = 'fullHI'; return; }
+    seg[cur].push(ln);
+  });
+  if (!seg.sumHI.length && !seg.fullEN.length && !seg.fullHI.length) return { en: renderFull(seg.sumEN), hi: '' };
+  return {
+    en: renderSum(seg.sumEN) + '<div class="div">FULL DETAILS</div>' + renderFull(seg.fullEN),
+    hi: renderSum(seg.sumHI) + '<div class="div">पूरा विवरण</div>' + renderFull(seg.fullHI)
+  };
+}
+let NOTICE = null, curLang = /^hi/i.test(navigator.language || '') ? 'hi' : 'en';
+function paintNotice() {
+  if (!NOTICE) return; if (curLang === 'hi' && !NOTICE.hi) curLang = 'en';
+  ['notice', 'agreeText'].forEach((id) => { $(id).innerHTML = NOTICE[curLang]; $(id).scrollTop = 0; });
+  document.querySelectorAll('.lang').forEach((d) => { d.classList.toggle('hide', !NOTICE.hi); });
+  document.querySelectorAll('.lang button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.l === curLang)));
+  agreeCheck();
+}
+document.querySelectorAll('.lang button').forEach((b) => b.addEventListener('click', () => { curLang = b.dataset.l; paintNotice(); }));
+(async function () { const c = await call({ action: 'config' }); if (c.ok) { NOTICE = parseNotice(c.notice); paintNotice(); allowFallback = c.allowFallback; } else { const fb = 'We record your check-in and check-out time, your location at those moments, and a photo at check-in.'; $('notice').textContent = fb; $('agreeText').textContent = fb; agreeCheck(); } })();
 
 function stopAll() { if (timer) { clearInterval(timer); timer = null; } if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; } $('video').srcObject = null; fixes = []; photoData = ''; sess = null; usedFallback = false; finishing = false; }
 
