@@ -52,11 +52,16 @@
   <div class="tabs" role="tablist">
     <button id="t-in" role="tab" aria-selected="true">Check in</button>
     <button id="t-out" role="tab" aria-selected="false">Check out</button>
+    <button id="t-trip" role="tab" aria-selected="false">Travel</button>
     <button id="t-me" role="tab" aria-selected="false">My record</button>
   </div>
 
   <section class="card" id="form">
     <div id="siteLine" class="mut"></div>
+    <div id="tripBox" class="hide">
+      <div class="row"><input type="radio" name="tk" id="tk1" value="TSTART" checked><label for="tk1" style="margin:0;color:inherit">I am starting to travel</label></div>
+      <div class="row"><input type="radio" name="tk" id="tk2" value="TEND"><label for="tk2" style="margin:0;color:inherit">I have reached</label></div>
+    </div>
     <label for="emp">Employee ID</label>
     <input id="emp" type="text" autocomplete="off" autocapitalize="characters" inputmode="text">
     <label for="pin">PIN</label>
@@ -97,7 +102,7 @@
       <div class="row"><input type="checkbox" id="agreeBox" disabled><label for="agreeBox" style="margin:0;color:inherit">I have read all of this and I agree to take part.</label></div>
       <div class="mut" id="agreeHint" style="margin-top:6px">Scroll to the end of the text above to unlock this box.</div>
       <button class="btn" id="agreeGo" disabled>Agree and continue</button>
-      <div class="mut" style="margin-top:8px">Not comfortable?  Do not tick the box. Tell your supervisor or the admin staff. There is no penalty.</div>
+      <div class="mut" style="margin-top:8px">Not comfortable? Do not tick the box. Tell your supervisor or the admin staff. There is no penalty.</div>
     </div>
   </div>
 </section>
@@ -113,7 +118,7 @@ function store(k, v) { try { if (v === undefined) return localStorage.getItem(k)
 const deviceId = (function () { let d = store('dev'); if (!d) { d = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now(); store('dev', d); } return d; })();
 $('emp').value = store('emp') || '';
 
-const AGREE_KEY = 'agreed_v1';
+const AGREE_KEY = 'agreed_v2';
 function agreeCheck() { const t = $('agreeText'); if (t.scrollTop + t.clientHeight >= t.scrollHeight - 8) { $('agreeBox').disabled = false; $('agreeHint').textContent = 'Now you can tick the box, if you agree.'; } }
 if (!store(AGREE_KEY)) $('agree').classList.remove('hide');
 $('agreeText').addEventListener('scroll', agreeCheck);
@@ -129,13 +134,14 @@ async function call(body) {
 }
 function show(id) { ['form', 'cam', 'result', 'me'].forEach((x) => $(x).classList.toggle('hide', x !== id)); }
 function setMode(m) {
-  mode = m; ['in', 'out', 'me'].forEach((x) => $('t-' + x).setAttribute('aria-selected', String(x === m)));
+  mode = m; ['in', 'out', 'trip', 'me'].forEach((x) => $('t-' + x).setAttribute('aria-selected', String(x === m)));
+  $('tripBox').classList.toggle('hide', m !== 'trip');
   $('proxyRow').classList.toggle('hide', m === 'me'); $('proxyBox').classList.toggle('hide', m === 'me' || !$('proxy').checked);
-  $('go').textContent = m === 'in' ? 'Start check-in' : m === 'out' ? 'Check out' : 'Show my record';
-  $('siteLine').innerHTML = m === 'in' ? (SITE ? 'Site code from QR: <b>' + SITE.replace(/[<>&"]/g, '') + '</b>' : '<span class="bad">No site QR was scanned. Scan the QR at the site to check in.</span>') : '';
+  $('go').textContent = m === 'in' ? 'Start check-in' : m === 'out' ? 'Check out' : m === 'trip' ? 'Send travel update' : 'Show my record';
+  $('siteLine').innerHTML = m === 'in' ? (SITE ? 'Site code from QR: <b>' + SITE.replace(/[<>&"]/g, '') + '</b>' : '<span class="mut">No site QR was scanned. You can still check in. Your site is taken from your deployment list or from where you stand.</span>') : m === 'trip' ? '<span class="mut">Press when you leave, and again when you reach. The time between is your travel time. Then check in at the site.</span>' : '';
   $('msg').textContent = ''; show('form');
 }
-['in', 'out', 'me'].forEach((m) => $('t-' + m).addEventListener('click', () => { stopAll(); setMode(m); }));
+['in', 'out', 'trip', 'me'].forEach((m) => $('t-' + m).addEventListener('click', () => { stopAll(); setMode(m); }));
 $('proxy').addEventListener('change', () => $('proxyBox').classList.toggle('hide', !$('proxy').checked));
 $('again').addEventListener('click', () => { stopAll(); setMode(mode); });
 $('meBack').addEventListener('click', () => setMode('me'));
@@ -203,7 +209,7 @@ function startGps() {
   };
   tick(); timer = setInterval(tick, 1500);
 }
-function gpsReady() { if (mode === 'out') { if (fixes.length >= 3) finish(); return; } if (stream) $('snap').disabled = fixes.length < 3; }
+function gpsReady() { if (mode === 'out' || mode === 'trip') { if (fixes.length >= 3) finish(); return; } if (stream) $('snap').disabled = fixes.length < 3; }
 
 $('go').addEventListener('click', async () => {
   const emp = $('emp').value.trim(), pin = $('pin').value.trim(); $('msg').textContent = '';
@@ -214,19 +220,18 @@ $('go').addEventListener('click', async () => {
     const r = await call({ action: 'me', emp, pin }); $('go').disabled = false;
     if (!r.ok) { $('msg').innerHTML = '<span class="bad">' + r.msg + '</span>'; return; }
     $('meHead').textContent = r.name + ' - last days'; const tb = $('meRows'); tb.innerHTML = '';
-    r.days.forEach((d) => { const tr = document.createElement('tr'); [d.date, d.in || '-', d.out || '-', (d.tick || '') + (d.review ? ' review' : '') + (d.note ? ' (' + d.note + ')' : '')].forEach((t) => { const td = document.createElement('td'); td.textContent = t; tr.appendChild(td); }); tb.appendChild(tr); });
+    r.days.forEach((d) => { const tr = document.createElement('tr'); [d.date, d.in || '-', d.out || '-', (d.tick || '') + (d.review ? ' review' : '') + (d.note ? ' (' + d.note + ')' : '') + (d.travel ? ' · travel ' + Math.floor(d.travel / 60) + 'h ' + (d.travel % 60) + 'm' : '')].forEach((t) => { const td = document.createElement('td'); td.textContent = t; tr.appendChild(td); }); tb.appendChild(tr); });
     if (!r.days.length) tb.innerHTML = '<tr><td colspan="4">No records yet.</td></tr>';
     show('me'); return;
   }
-  if (mode === 'in' && !SITE) { $('go').disabled = false; $('msg').innerHTML = '<span class="bad">Scan the site QR code to check in.</span>'; return; }
   if (!navigator.geolocation) { $('go').disabled = false; $('msg').innerHTML = '<span class="bad">This browser cannot give location.</span>'; return; }
-  const r = await call({ action: 'challenge', emp, pin, mode: mode === 'in' ? 'IN' : 'OUT', site: SITE, proxyFor: $('proxy').checked ? $('helper').value.trim() : '', deviceId, agreed: store(AGREE_KEY) || '' });
+  const r = await call({ action: 'challenge', emp, pin, mode: mode === 'in' ? 'IN' : mode === 'out' ? 'OUT' : document.querySelector('input[name=tk]:checked').value, site: mode === 'in' ? SITE : '', proxyFor: $('proxy').checked ? $('helper').value.trim() : '', deviceId, agreed: store(AGREE_KEY) || '' });
   $('go').disabled = false;
   if (!r.ok) { $('msg').innerHTML = '<span class="bad">' + r.msg + '</span>'; return; }
   sess = r; allowFallback = r.allowFallback; $('word').value = ''; $('wordBox').classList.toggle('hide', !r.needWord);
-  if (mode === 'out') { show('cam'); $('video').classList.add('hide'); $('snap').classList.add('hide'); $('camTitle').textContent = 'Checking out ' + r.who; $('camHint').textContent = 'Reading your location… keep this page open for a few seconds.'; startGps(); return; }
+  if (mode === 'out' || mode === 'trip') { show('cam'); $('video').classList.add('hide'); $('snap').classList.add('hide'); $('camTitle').textContent = (mode === 'out' ? 'Checking out ' : r.act === 'TSTART' ? 'Starting travel: ' : 'Reached: ') + r.who; $('camHint').textContent = 'Reading your location… keep this page open for a few seconds.'; startGps(); return; }
   show('cam'); $('video').classList.remove('hide'); $('snap').classList.remove('hide'); $('preview').classList.add('hide'); $('retake').classList.add('hide'); $('send').classList.add('hide'); $('fallbackBox').classList.add('hide'); $('snap').disabled = true;
-  $('camTitle').textContent = (r.mode === 'SUPERVISOR_PROXY' ? 'Checking in ' + r.who + ' (by you) at ' : 'Check-in at ') + r.siteName;
+  $('camTitle').textContent = (r.mode === 'SUPERVISOR_PROXY' ? 'Checking in ' + r.who + ' (by you)' : 'Check-in') + (r.siteName ? ' at ' + r.siteName : '');
   $('camHint').textContent = 'Point the camera at the site or the unit. Your location is read while you do this.';
   startGps();
   try {
