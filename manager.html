@@ -26,6 +26,8 @@
   .pick label { display:flex; gap:10px; align-items:center; color:var(--ink); font-size:16px; margin:0; padding:9px 0; border-bottom:1px solid var(--line); }
   .pick label:last-child { border-bottom:0; }
   .hide { display:none !important; }
+  .word { font-size:30px; font-weight:700; letter-spacing:1px; margin:4px 0; }
+  .tag { font-size:12px; color:var(--warn); border:1px solid var(--warn); border-radius:6px; padding:0 5px; margin-left:4px; }
 </style>
 </head>
 <body>
@@ -49,6 +51,9 @@
       <div class="two"><input id="day" type="date"><button class="btn alt sm" id="today" style="margin-top:0">Today</button></div>
       <div id="list"></div>
       <div id="free" class="mut" style="margin-top:10px"></div>
+      <h2 style="margin-top:10px">Today at your site</h2>
+      <div id="board"></div>
+      <button class="btn alt" id="refresh">Refresh</button>
     </section>
 
     <section class="card hide" id="edit">
@@ -63,12 +68,15 @@
         <button class="btn alt sm" id="one">Only that day</button>
         <button class="btn alt sm" id="open-end">No end date</button>
       </div>
+      <label for="lead">Lead for this team (optional, only when 2 or more people go)</label>
+      <select id="lead"><option value="">No lead</option></select>
+      <p class="mut" style="margin:4px 0 0">The lead acts as supervisor for this deployment: sees the weekly word and today's list, and can check in or mark travel for a co-worker who has no phone.</p>
       <label for="q">People</label>
       <input id="q" type="text" placeholder="Search by name or ID" autocomplete="off">
       <div class="pick" id="pick"></div>
       <button class="btn" id="go" disabled>Assign</button>
       <p class="mut" id="msg" role="status"></p>
-      <p class="mut">The person scans that site's QR when they arrive. A person with an assignment who checks in at another site is flagged for review, not blocked.</p>
+      <p class="mut">The person scans that site's QR when they arrive, or checks in without a QR and the site is taken from this list. A person with an assignment who checks in at another site is flagged for review, not blocked.</p>
     </section>
   </div>
 </main>
@@ -96,11 +104,18 @@ async function load(day) {
   $('hello').textContent = 'Signed in as ' + r.me + (r.canEdit ? ' (manager)' : ' (view only)');
   render(); return r;
 }
+function renderBoard() {
+  const b = data.board || [];
+  $('board').innerHTML = b.length ? b.map((x) => '<div class="site">' + esc(x.siteName) + ' <span class="mut">(' + x.people.length + ' checked in)</span></div>' +
+    (x.word ? '<div class="mut">This week\'s word for this site:</div><div class="word">' + esc(x.word) + '</div><div class="mut">Tell your team in person. They type it when they check in.</div>' : '') +
+    x.people.map((p) => '<div class="line"><span>' + esc(p.name) + ' <span class="mut">' + esc(p.emp) + '</span>' + (p.review ? '<span class="tag">review</span>' : '') + '</span><span class="mut">in ' + esc(p.in) + (p.out ? ' · out ' + esc(p.out) : '') + '</span></div>').join('')).join('')
+    : '<p class="mut">Nothing yet. Check in on the main page first to see your site\'s word and today\'s list.</p>';
+}
 function render() {
   const by = {}; data.roster.forEach((x) => { (by[x.site] = by[x.site] || { name: x.siteName, rows: [] }).rows.push(x); });
   const ids = Object.keys(by).sort();
   $('list').innerHTML = ids.length ? ids.map((s) => '<div class="site">' + esc(by[s].name) + ' <span class="mut">(' + by[s].rows.length + ')</span></div>' +
-    by[s].rows.map((x) => '<div class="line"><span>' + esc(x.name) + ' <span class="mut">' + esc(x.emp) + ' · ' + (x.start ? 'from ' + nice(x.start) : '') + (x.end ? ' to ' + nice(x.end) : ' · no end date') + '</span></span>' +
+    by[s].rows.map((x) => '<div class="line"><span>' + esc(x.name) + ' <span class="mut">' + esc(x.emp) + ' · ' + (x.start ? 'from ' + nice(x.start) : '') + (x.end ? ' to ' + nice(x.end) : ' · no end date') + (x.lead ? '<span class="tag">lead</span>' : '') + '</span></span>' +
       (data.canEdit ? '<button class="btn alt sm" data-r="' + x.row + '" data-w="' + esc(x.emp) + '" data-s="' + esc(x.site) + '">Remove</button>' : '') + '</div>').join('')).join('')
     : '<p class="mut">Nobody is assigned on this day.</p>';
   if (data.canEdit) {
@@ -108,6 +123,7 @@ function render() {
     const free = data.staff.filter((s) => !on[s.emp.toUpperCase()]);
     $('free').textContent = free.length ? 'Not assigned this day (can check in at any allowed site): ' + free.map((s) => s.name).join(', ') : 'Everyone has an assignment this day.';
   } else $('free').textContent = '';
+  renderBoard();
   $('edit').classList.toggle('hide', !data.canEdit);
   document.querySelectorAll('#list button[data-r]').forEach((b) => b.addEventListener('click', () => remove(b)));
 }
@@ -123,7 +139,10 @@ function drawPick() {
   document.querySelectorAll('#pick input').forEach((c) => c.addEventListener('change', () => { if (c.checked) chosen[c.dataset.e] = 1; else delete chosen[c.dataset.e]; upd(); }));
   upd();
 }
-function upd() { const n = Object.keys(chosen).length; $('go').disabled = !n; $('go').textContent = n ? 'Assign ' + n + (n === 1 ? ' person' : ' people') : 'Assign'; }
+function upd() { const n = Object.keys(chosen).length;
+  const cur = $('lead').value, nm = {}; data.staff.forEach((x) => { nm[x.emp] = x.name; });
+  $('lead').innerHTML = '<option value="">No lead</option>' + Object.keys(chosen).map((e) => '<option value="' + esc(e) + '"' + (e === cur ? ' selected' : '') + '>' + esc(nm[e] || e) + '</option>').join('');
+  $('lead').disabled = n < 2; $('go').disabled = !n; $('go').textContent = n ? 'Assign ' + n + (n === 1 ? ' person' : ' people') : 'Assign'; }
 
 $('open').addEventListener('click', async () => {
   who.emp = $('emp').value.trim().toUpperCase(); who.pin = $('pin').value.trim(); $('lmsg').textContent = 'Checking…';
@@ -139,7 +158,7 @@ $('one').addEventListener('click', (e) => { e.preventDefault(); $('to').value = 
 $('open-end').addEventListener('click', (e) => { e.preventDefault(); $('to').value = ''; });
 $('go').addEventListener('click', async () => {
   const ids = Object.keys(chosen); $('go').disabled = true; $('msg').textContent = 'Saving…';
-  const r = await call({ action: 'rosterAssign', site: $('site').value, start: $('from').value, end: $('to').value, staff: ids });
+  const r = await call({ action: 'rosterAssign', site: $('site').value, start: $('from').value, end: $('to').value, lead: $('lead').value, staff: ids });
   if (!r.ok) { $('msg').innerHTML = '<span class="bad">' + esc(r.msg) + '</span>'; upd(); return; }
   $('msg').innerHTML = '<span class="ok">Saved. ' + r.added + ' added' + (r.skipped ? ', ' + r.skipped + ' already assigned' : '') + (r.bad ? ', ' + r.bad + ' not found or not active' : '') + '.</span>';
   chosen = {}; await load($('from').value); drawPick();
