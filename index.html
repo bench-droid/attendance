@@ -125,7 +125,7 @@
     <div class="status" id="toolMsg" role="status"></div>
     <button class="btn alt" id="toolBack">Back</button>
   </section>
-  <section class="card hide" id="me"><div id="meHead" style="font-weight:600"></div><table><thead><tr><th>Date</th><th>In</th><th>Out</th><th></th></tr></thead><tbody id="meRows"></tbody></table><div class="mut" style="margin-top:8px">"Marked for review" means a person may look at it. It is not a penalty.</div><button class="btn alt" id="meBack">Back</button></section>
+  <section class="card hide" id="me"><div id="meHead" style="font-weight:600"></div><table><thead><tr><th>Date</th><th>In</th><th>Out</th><th></th></tr></thead><tbody id="meRows"></tbody></table><div class="mut" style="margin-top:8px">"Marked for review" means a person may look at it. It is not a penalty.</div><div id="meBoard"></div><button class="btn alt" id="meBack">Back</button></section>
 </main>
 
 <section id="agree" class="hide" style="position:fixed;inset:0;z-index:50;overflow:auto;background:var(--bg);padding:16px">
@@ -258,6 +258,7 @@ $('go').addEventListener('click', async () => {
     $('meHead').textContent = r.name + ' - last days'; const tb = $('meRows'); tb.innerHTML = '';
     r.days.forEach((d) => { const tr = document.createElement('tr'); [d.date, d.in || '-', d.out || '-', (d.tick || '') + (d.review ? ' review' : '') + (d.note ? ' (' + d.note + ')' : '') + (d.travel ? ' · travel ' + Math.floor(d.travel / 60) + 'h ' + (d.travel % 60) + 'm' : '')].forEach((t) => { const td = document.createElement('td'); td.textContent = t; tr.appendChild(td); }); tb.appendChild(tr); });
     if (!r.days.length) tb.innerHTML = '<tr><td colspan="4">No records yet.</td></tr>';
+    const b = r.board; $('meBoard').innerHTML = b === null || b === undefined ? '' : '<h3 style="margin:16px 0 6px;font-size:16px">Today at your site</h3>' + (b.length ? b.map((x) => '<div class="site">' + esc(x.siteName) + ' <span class="mut">(' + x.people.length + ' checked in)</span></div>' + (x.word ? '<div class="mut">This week\'s word for this site:</div><div style="font-size:28px;font-weight:700;letter-spacing:1px">' + esc(x.word) + '</div><div class="mut">Tell your team in person. They type it when they check in.</div>' : '') + x.people.map((p) => '<div class="line"><span>' + esc(p.name) + ' <span class="mut">' + esc(p.emp) + '</span>' + (p.review ? ' <span class="mut">(review)</span>' : '') + '</span><span class="mut">in ' + esc(p.in) + (p.out ? ' · out ' + esc(p.out) : '') + '</span></div>').join('')).join('') : '<p class="mut">Nothing yet. Check in at your site first to see who is there today and the weekly word.</p>');
     show('me'); return;
   }
   if (!navigator.geolocation) { $('go').disabled = false; $('msg').innerHTML = '<span class="bad">This browser cannot give location.</span>'; return; }
