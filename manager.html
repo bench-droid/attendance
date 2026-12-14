@@ -56,6 +56,12 @@
       <button class="btn alt" id="refresh">Refresh</button>
     </section>
 
+    <section class="card">
+      <h2>Tools: where is everything</h2>
+      <div id="toolsBoard" class="mut">Loading…</div>
+      <button class="btn alt" id="toolsRefresh">Refresh</button>
+    </section>
+
     <section class="card hide" id="edit">
       <h2>Assign people to a site</h2>
       <label for="site">Site</label>
@@ -149,8 +155,16 @@ $('open').addEventListener('click', async () => {
   const r = await load('');
   if (!r.ok) { $('lmsg').innerHTML = '<span class="bad">' + esc(r.msg) + '</span>'; return; }
   try { localStorage.setItem('memp', who.emp); } catch (e) {}
-  $('pin').value = ''; $('login').classList.add('hide'); $('app').classList.remove('hide'); if (data.canEdit) fillEdit();
+  loadTools(); $('pin').value = ''; $('login').classList.add('hide'); $('app').classList.remove('hide'); if (data.canEdit) fillEdit();
 });
+$('refresh').addEventListener('click', () => load($('day').value));
+async function loadTools() {
+  const r = await call({ action: 'toolsGet' });
+  if (!r.ok) { $('toolsBoard').innerHTML = '<span class="bad">' + esc(r.msg) + '</span>'; return; }
+  const idle = (t) => (t.idleDays != null && t.idleDays >= 7) ? ' <span class="tag">' + t.idleDays + ' days</span>' : '';
+  $('toolsBoard').innerHTML = r.tools.length ? r.tools.map((t) => '<div class="line"><span>' + esc(t.name) + ' <span class="mut">' + esc(t.id) + '</span></span><span>' + esc(t.label || 'In store') + idle(t) + '</span></div>').join('') : '<p class="mut">No tools listed yet. Add them in the Tools_Master tab.</p>';
+}
+$('toolsRefresh').addEventListener('click', loadTools);
 $('day').addEventListener('change', () => load($('day').value));
 $('today').addEventListener('click', () => { $('day').value = ''; load(''); });
 $('q').addEventListener('input', drawPick);
