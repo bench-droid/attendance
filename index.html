@@ -44,6 +44,15 @@
   .nt .sum li:first-child { border-top:0; }
   .nt .sum li::before { content:"\25CF"; position:absolute; left:2px; top:11px; font-size:10px; color:var(--teal); }
   .nt .div { text-align:center; color:var(--mut); font-size:13px; letter-spacing:.08em; margin:22px 0 2px; }
+  #challan .doc { border:1px solid var(--line); border-radius:10px; padding:14px; background:#fff; color:#000; }
+  #challan .doc h2 { margin:0 0 4px; font-size:20px; text-align:center; }
+  #challan .doc .no { text-align:center; font-weight:700; margin-bottom:10px; }
+  #challan table { width:100%; border-collapse:collapse; margin:8px 0; }
+  #challan td { border:1px solid #888; padding:7px; vertical-align:top; font-size:14px; }
+  #challan td.k { width:34%; background:#f1f1f1; font-weight:600; }
+  #challan .sig { display:flex; gap:16px; margin-top:34px; }
+  #challan .sig div { flex:1; border-top:1px solid #000; padding-top:4px; font-size:13px; text-align:center; }
+  @media print { body { background:#fff; } main > *:not(#challan) { display:none !important; } #challan .noprint { display:none !important; } #challan .doc { border:0; } }
 </style>
 </head>
 <body>
@@ -53,6 +62,7 @@
     <button id="t-in" role="tab" aria-selected="true">Check in</button>
     <button id="t-out" role="tab" aria-selected="false">Check out</button>
     <button id="t-trip" role="tab" aria-selected="false">Travel</button>
+    <button id="t-tools" role="tab" aria-selected="false">Tools</button>
     <button id="t-me" role="tab" aria-selected="false">My record</button>
   </div>
 
@@ -90,6 +100,31 @@
   </section>
 
   <section class="card hide" id="result"><div class="res"><div class="big" id="rIcon"></div><div id="rMsg" style="font-weight:600"></div><div id="rWhy" class="mut"></div></div><button class="btn alt" id="again">Done</button></section>
+  <section class="card hide" id="challan">
+    <div class="doc">
+      <h2>Tool transfer challan</h2>
+      <div class="no" id="chNo"></div>
+      <table><tbody id="chRows"></tbody></table>
+      <div class="sig"><div>Handed over by (sign)</div><div>Received by (sign)</div></div>
+    </div>
+    <button class="btn noprint" id="chPrint">Print or save as PDF</button>
+    <button class="btn alt noprint" id="chBack">Back</button>
+  </section>
+  <section class="card hide" id="tools">
+    <div id="toolsHead" style="font-weight:600"></div>
+    <div id="toolList"></div>
+    <label for="toolSel">Tool</label><select id="toolSel"></select>
+    <label>What are you doing?</label>
+    <div class="row"><input type="radio" name="ta" id="ta1" value="TAKE" checked><label for="ta1" style="margin:0;color:inherit">I have taken it (or I received it)</label></div>
+    <div class="row"><input type="radio" name="ta" id="ta2" value="AT_SITE"><label for="ta2" style="margin:0;color:inherit">I left it at a site</label></div>
+    <div class="row"><input type="radio" name="ta" id="ta3" value="HANDOVER"><label for="ta3" style="margin:0;color:inherit">I handed it to a co-worker</label></div>
+    <div class="row"><input type="radio" name="ta" id="ta4" value="RETURN"><label for="ta4" style="margin:0;color:inherit">I returned it to the store</label></div>
+    <div id="toolSiteBox" class="hide"><label for="toolSite">Site</label><select id="toolSite"></select></div>
+    <div id="toolToBox" class="hide"><label for="toolTo">Co-worker</label><select id="toolTo"></select></div>
+    <button class="btn" id="toolSend">Save</button>
+    <div class="status" id="toolMsg" role="status"></div>
+    <button class="btn alt" id="toolBack">Back</button>
+  </section>
   <section class="card hide" id="me"><div id="meHead" style="font-weight:600"></div><table><thead><tr><th>Date</th><th>In</th><th>Out</th><th></th></tr></thead><tbody id="meRows"></tbody></table><div class="mut" style="margin-top:8px">"Marked for review" means a person may look at it. It is not a penalty.</div><button class="btn alt" id="meBack">Back</button></section>
 </main>
 
@@ -132,16 +167,16 @@ async function call(body) {
     return await r.json();
   } catch (e) { return { ok: false, msg: 'No internet or the server did not answer. Try again.' }; }
 }
-function show(id) { ['form', 'cam', 'result', 'me'].forEach((x) => $(x).classList.toggle('hide', x !== id)); }
+function show(id) { ['form', 'cam', 'result', 'me', 'tools', 'challan'].forEach((x) => $(x).classList.toggle('hide', x !== id)); }
 function setMode(m) {
-  mode = m; ['in', 'out', 'trip', 'me'].forEach((x) => $('t-' + x).setAttribute('aria-selected', String(x === m)));
+  mode = m; ['in', 'out', 'trip', 'tools', 'me'].forEach((x) => $('t-' + x).setAttribute('aria-selected', String(x === m)));
   $('tripBox').classList.toggle('hide', m !== 'trip');
-  $('proxyRow').classList.toggle('hide', m === 'me'); $('proxyBox').classList.toggle('hide', m === 'me' || !$('proxy').checked);
-  $('go').textContent = m === 'in' ? 'Start check-in' : m === 'out' ? 'Check out' : m === 'trip' ? 'Send travel update' : 'Show my record';
-  $('siteLine').innerHTML = m === 'in' ? (SITE ? 'Site code from QR: <b>' + SITE.replace(/[<>&"]/g, '') + '</b>' : '<span class="mut">No site QR was scanned. You can still check in. Your site is taken from your deployment list or from where you stand.</span>') : m === 'trip' ? '<span class="mut">Press when you leave, and again when you reach. The time between is your travel time. Then check in at the site.</span>' : '';
+  $('proxyRow').classList.toggle('hide', m === 'me' || m === 'tools'); $('proxyBox').classList.toggle('hide', m === 'me' || m === 'tools' || !$('proxy').checked);
+  $('go').textContent = m === 'in' ? 'Start check-in' : m === 'out' ? 'Check out' : m === 'trip' ? 'Send travel update' : m === 'tools' ? 'Open tools' : 'Show my record';
+  $('siteLine').innerHTML = m === 'in' ? (SITE ? 'Site code from QR: <b>' + SITE.replace(/[<>&"]/g, '') + '</b>' : '<span class="mut">No site QR was scanned. You can still check in. Your site is taken from your deployment list or from where you stand.</span>') : m === 'tools' ? '<span class="mut">See where each tool is, and record when you take it, leave it, hand it over or return it.</span>' : m === 'trip' ? '<span class="mut">Press when you leave, and again when you reach. The time between is your travel time. Then check in at the site.</span>' : '';
   $('msg').textContent = ''; show('form');
 }
-['in', 'out', 'trip', 'me'].forEach((m) => $('t-' + m).addEventListener('click', () => { stopAll(); setMode(m); }));
+['in', 'out', 'trip', 'tools', 'me'].forEach((m) => $('t-' + m).addEventListener('click', () => { stopAll(); setMode(m); }));
 $('proxy').addEventListener('change', () => $('proxyBox').classList.toggle('hide', !$('proxy').checked));
 $('again').addEventListener('click', () => { stopAll(); setMode(mode); });
 $('meBack').addEventListener('click', () => setMode('me'));
@@ -216,6 +251,7 @@ $('go').addEventListener('click', async () => {
   if (!emp || !pin) { $('msg').innerHTML = '<span class="bad">Enter your Employee ID and PIN.</span>'; return; }
   store('emp', emp);
   $('go').disabled = true;
+  if (mode === 'tools') { creds = { emp, pin }; await loadTools(); $('go').disabled = false; return; }
   if (mode === 'me') {
     const r = await call({ action: 'me', emp, pin }); $('go').disabled = false;
     if (!r.ok) { $('msg').innerHTML = '<span class="bad">' + r.msg + '</span>'; return; }
@@ -275,7 +311,48 @@ async function finish() {
   if (r.siteWord) $('rWhy').textContent += ' This week\'s word for this site is: ' + r.siteWord + '. Tell your team, who type it when they check in.';
   sess = null; fixes = []; photoData = ''; finishing = false;
 }
-setMode(mode);
+
+let lastChallan = '';
+async function showChallan(no) {
+  const r = await call({ action: 'challanGet', ...creds, no });
+  if (!r.ok) { $('toolMsg').innerHTML = '<span class="bad">' + esc(r.msg) + '</span>'; $('msg').innerHTML = '<span class="bad">' + esc(r.msg) + '</span>'; return false; }
+  const row = (k, v) => '<tr><td class="k">' + k + '</td><td>' + esc(v || '-') + '</td></tr>';
+  $('chNo').textContent = r.no + '   ' + r.time;
+  $('chRows').innerHTML = row('Tool', r.tool.name + ' (' + r.tool.id + ')') + (r.tool.serial ? row('Serial no.', r.tool.serial) : '') +
+    row('Handed over by', r.from.name + ' (' + r.from.emp + ')') + row('From', r.fromPlace || 'not at a registered site') +
+    row('Handed to', r.to.emp ? r.to.name + ' (' + r.to.emp + ')' : (r.toPlace === 'Store' ? 'Store' : 'Left at the site, no person')) + row('To', r.toPlace || (r.to.emp ? 'with the person above' : ''));
+  show('challan'); return true;
+}
+$('chPrint').addEventListener('click', () => window.print());
+$('chBack').addEventListener('click', () => { if (toolData) show('tools'); else setMode('tools'); });
+
+let creds = null, toolData = null;
+async function loadTools() {
+  const r = await call({ action: 'toolsGet', ...creds });
+  if (!r.ok) { $('msg').innerHTML = '<span class="bad">' + esc(r.msg) + '</span>'; return; }
+  toolData = r; $('toolsHead').textContent = r.name + ' - tools';
+  $('toolList').innerHTML = r.tools.length ? r.tools.map((t) => '<div class="line"><span>' + esc(t.name) + ' <span class="mut">' + esc(t.id) + '</span></span><span class="' + (t.incoming ? 'warn' : 'mut') + '">' + esc(t.label) + (t.idleDays != null && t.idleDays >= 7 ? ' · ' + t.idleDays + ' days' : '') + '</span></div>').join('') : '<p class="mut">No tools are listed yet.</p>';
+  const want = (qs.get('tool') || '').toUpperCase(), cur = $('toolSel').value || want;
+  $('toolSel').innerHTML = r.tools.map((t) => '<option value="' + esc(t.id) + '"' + (t.id === cur ? ' selected' : '') + '>' + esc(t.name) + ' (' + esc(t.id) + ')</option>').join('');
+  $('toolSite').innerHTML = r.sites.map((x) => '<option value="' + esc(x.id) + '">' + esc(x.name) + '</option>').join('');
+  $('toolTo').innerHTML = r.staff.filter((x) => x.emp !== creds.emp.toUpperCase()).map((x) => '<option value="' + esc(x.emp) + '">' + esc(x.name) + ' (' + esc(x.emp) + ')</option>').join('');
+  const inc = r.tools.filter((t) => t.incoming); if (inc.length) { $('toolSel').value = inc[0].id; document.querySelector('input[name=ta][value=TAKE]').checked = true; }
+  const cq = (qs.get('challan') || '').trim(); if (cq && !loadTools.done) { loadTools.done = true; if (await showChallan(cq)) return; }
+  toolFields(); $('toolMsg').textContent = inc.length ? 'A tool was handed to you: ' + inc[0].name + '. Press Save to confirm you have it.' : ''; show('tools');
+}
+function toolFields() { const a = document.querySelector('input[name=ta]:checked').value; $('toolSiteBox').classList.toggle('hide', a !== 'AT_SITE'); $('toolToBox').classList.toggle('hide', a !== 'HANDOVER'); }
+document.querySelectorAll('input[name=ta]').forEach((x) => x.addEventListener('change', toolFields));
+$('toolBack').addEventListener('click', () => { creds = null; setMode('tools'); });
+$('toolSend').addEventListener('click', async () => {
+  const a = document.querySelector('input[name=ta]:checked').value; $('toolSend').disabled = true; $('toolMsg').textContent = 'Saving…';
+  const samples = await new Promise((res) => { if (!navigator.geolocation) return res([]); navigator.geolocation.getCurrentPosition((p) => res([{ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, age: 0 }]), () => res([]), { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }); });
+  const r = await call({ action: 'toolMove', ...creds, tool: $('toolSel').value, act: a, site: $('toolSite').value, to: $('toolTo').value, samples });
+  $('toolSend').disabled = false;
+  if (!r.ok) { $('toolMsg').innerHTML = '<span class="bad">' + esc(r.msg) + '</span>'; return; }
+  await loadTools(); $('toolMsg').innerHTML = '<span class="' + (r.review ? 'warn' : 'ok') + '">' + esc(r.msg) + (r.review ? ' Marked for review: a person may ask about it. Not a penalty.' : '') + '</span>';
+  if (r.challan) { lastChallan = r.challan; $('toolMsg').innerHTML += ' <button class="btn alt" id="chOpen">Challan ' + esc(r.challan) + ': view and print</button>'; $('chOpen').addEventListener('click', () => showChallan(lastChallan)); }
+});
+setMode(SITE ? 'in' : ((qs.get('tool') || qs.get('challan')) ? 'tools' : mode));
 </script>
 </body>
 </html>
